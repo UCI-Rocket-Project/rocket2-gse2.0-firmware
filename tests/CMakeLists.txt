@@ -16,6 +16,15 @@ FetchContent_MakeAvailable(googletest)
 # Define the test executables
 add_executable(scheduler_tests test_task_scheduler.cpp)
 add_executable(adc_tests test_adc_max11614.cpp)
+add_executable(tc_tests
+  test_tc_max31855.cpp
+  ${CMAKE_SOURCE_DIR}/RocketDrivers/tc_max31855_spi/tc_max31855_spi.cc
+)
+target_link_libraries(tc_tests PRIVATE gtest_main gtest pthread)
+target_include_directories(tc_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/mock_hal
+  ${CMAKE_SOURCE_DIR}/RocketDrivers/tc_max31855_spi
+)
 add_executable(command_tests
   test_uart_command_receiver.cpp
   ${CMAKE_SOURCE_DIR}/Core/Src/uart_command_receiver.cpp
@@ -43,4 +52,5 @@ target_include_directories(command_tests PRIVATE
 include(GoogleTest)
 gtest_discover_tests(scheduler_tests)
 gtest_discover_tests(adc_tests)
+gtest_discover_tests(tc_tests)
 gtest_discover_tests(command_tests)

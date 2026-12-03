@@ -96,15 +96,19 @@ inline float ProfileCyclesToMs(uint64_t cycles) {
 GseController::GseController()
     : commandReceiver(&huart3),
       external_adc(&hi2c1, EXT_ADC_SCL_GPIO_Port, EXT_ADC_SCL_Pin, EXT_ADC_SDA_GPIO_Port, EXT_ADC_SDA_Pin),
-      tc0(&hspi3, TC0_CS_GPIO_Port, TC0_CS_Pin, 100),
-      tc1(&hspi3, TC1_CS_GPIO_Port, TC1_CS_Pin, 100),
-      tc2(&hspi3, TC2_CS_GPIO_Port, TC2_CS_Pin, 100),
+      tc0(&hspi3, TC0_CS_GPIO_Port, TC0_CS_Pin),
+      tc1(&hspi3, TC1_CS_GPIO_Port, TC1_CS_Pin),
+      tc2(&hspi3, TC2_CS_GPIO_Port, TC2_CS_Pin),
       scheduler(GetCurrentTime)
 {
     instance = this; 
 }
 
 void GseController::Init() {
+    HAL_GPIO_WritePin(TC0_CS_GPIO_Port, TC0_CS_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(TC1_CS_GPIO_Port, TC1_CS_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(TC2_CS_GPIO_Port, TC2_CS_Pin, GPIO_PIN_SET);
+
     HAL_GPIO_WritePin(ETH_RST_GPIO_Port, ETH_RST_Pin, GPIO_PIN_RESET);
     HAL_Delay(10); 
     HAL_GPIO_WritePin(ETH_RST_GPIO_Port, ETH_RST_Pin, GPIO_PIN_SET);
@@ -198,6 +202,20 @@ void GseController::OnI2cRx(I2C_HandleTypeDef *hi2c) {
 
 void GseController::OnAdcDmaComplete(ADC_HandleTypeDef *hadc) {
     // Unused in circular DMA mode (DMA continuously writes to adcDmaBuffer)
+}
+
+void GseController::OnSpiRx(SPI_HandleTypeDef *hspi) {
+    if (hspi != &hspi3) return;
+    tc0.HandleRxComplete();
+    tc1.HandleRxComplete();
+    tc2.HandleRxComplete();
+}
+
+void GseController::OnSpiError(SPI_HandleTypeDef *hspi) {
+    if (hspi != &hspi3) return;
+    tc0.HandleError();
+    tc1.HandleError();
+    tc2.HandleError();
 }
 
 // --- Static task callbacks ---
@@ -447,19 +465,24 @@ void GseController::ReadThermocouplesTask() {
     instance->scheduler.ScheduleTaskDeltaTime(instance->tcTaskId, taskPeriodMs);
 
     // Read thermocouples
-    TcMax31855Spi::Data tcData;
-    // tcData = instance->tc0.Read();
-    // if (tcData.valid) {
-    //     instance->data.temperature0 = tcData.tcTemperature;
-    // }
-    // tcData = instance->tc1.Read();
-    // if (tcData.valid) {
-    //     instance->data.temperature1 = tcData.tcTemperature;
-    // }
-    // tcData = instance->tc2.Read();
-    // if (tcData.valid) {
-    //     instance->data.temperature2 = tcData.tcTemperature;
-    // }
+    TcMax31855Spi *sensors[] = {&instance->tc0, &instance->tc1, &instance->tc2};
+    for (uint8_t i = 0; i < 3; ++i) {
+        if (sensors[i]->IsDataReady()) {
+            auto tcData = sensors[i]->FetchData();
+            // Unsigned telemetry cannot represent negative temperatures; retain the last value in that case.
+            if (tcData && tcData->valid && tcData->tcTemperature >= 0.0f) {
+                switch (i) {
+                    case 0: instance->data.temperature0 = tcData->tcTemperature; break;
+                    case 1: instance->data.temperature1 = tcData->tcTemperature; break;
+                    case 2: instance->data.temperature2 = tcData->tcTemperature; break;
+                }
+            }
+        }
+    }
+
+    // Start only one sensor per task invocation; all three share SPI3.
+    sensors[instance->nextThermocouple]->StartReadAsync();
+    instance->nextThermocouple = (instance->nextThermocouple + 1) % 3;
 
     uint32_t taskDelta = GetProfileTimeCycles() - taskStartTime;
     totalThermocoupleTaskTime += taskDelta;
@@ -570,6 +593,14 @@ extern "C" {
 
     void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
         AdcMax11614i2c::HAL_ErrorCallback(hi2c);
+    }
+
+    void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi) {
+        if (GseController::instance) GseController::instance->OnSpiRx(hspi);
+    }
+
+    void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi) {
+        if (GseController::instance) GseController::instance->OnSpiError(hspi);
     }
 
     void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {

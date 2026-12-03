@@ -23,6 +23,8 @@ class GseController {
     void OnUartTx(UART_HandleTypeDef *huart);
     void OnUartError(UART_HandleTypeDef *huart);
     void OnI2cRx(I2C_HandleTypeDef *hi2c);
+    void OnSpiRx(SPI_HandleTypeDef *hspi);
+    void OnSpiError(SPI_HandleTypeDef *hspi);
     void OnAdcDmaComplete(ADC_HandleTypeDef *hadc);
 
   private:
@@ -47,6 +49,7 @@ class GseController {
     TcMax31855Spi tc0;
     TcMax31855Spi tc1;
     TcMax31855Spi tc2;
+    uint8_t nextThermocouple = 0;
 
     // Task scheduler setup
     TaskScheduler<12, 3> scheduler;

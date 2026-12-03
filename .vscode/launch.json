@@ -76,6 +76,25 @@
                 "ignoreFailures": true
                 }
             ]
+        },
+        {
+            "name": "Google Tests: tc_tests",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/TestNative/tests/tc_tests",
+            "args": ["--gtest_color=yes"],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                "description": "Enable pretty-printing for gdb",
+                "text": "-enable-pretty-printing",
+                "ignoreFailures": true
+                }
+            ]
         }
     ],
     "compounds": [
@@ -85,6 +104,7 @@
             "Google Tests: scheduler_tests",
             "Google Tests: adc_tests",
             "Google Tests: command_tests",
+            "Google Tests: tc_tests",
         ]
         }
     ]
