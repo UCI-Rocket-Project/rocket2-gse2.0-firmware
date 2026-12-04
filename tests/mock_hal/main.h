@@ -25,6 +25,9 @@ void HAL_Delay(uint32_t Delay);
 HAL_SPI_StateTypeDef HAL_SPI_GetState(SPI_HandleTypeDef *hspi);
 HAL_StatusTypeDef HAL_SPI_Receive_IT(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size);
 void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state);
+uint32_t __get_PRIMASK();
+void __disable_irq();
+void __set_PRIMASK(uint32_t primask);
 
 #ifdef __cplusplus
 }

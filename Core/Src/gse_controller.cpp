@@ -114,10 +114,6 @@ void GseController::Init() {
     HAL_GPIO_WritePin(ETH_RST_GPIO_Port, ETH_RST_Pin, GPIO_PIN_SET);
     HAL_Delay(250); 
 
-    // tc0.Init();
-    // tc1.Init();
-    // tc2.Init();
-
     AdcMax11614i2c::Config adcConfig;
     external_adc.Init(adcConfig);
 
@@ -462,7 +458,7 @@ void GseController::FetchExternalADCDataTask() {
 void GseController::ReadThermocouplesTask() {
     tcTaskRunCount++;
     uint32_t taskStartTime = GetProfileTimeCycles();
-    instance->scheduler.ScheduleTaskDeltaTime(instance->tcTaskId, taskPeriodMs);
+    instance->scheduler.ScheduleTaskDeltaTime(instance->tcTaskId, static_cast<uint32_t>(taskPeriodMs / 3.0f));
 
     // Read thermocouples
     TcMax31855Spi *sensors[] = {&instance->tc0, &instance->tc1, &instance->tc2};
@@ -596,6 +592,10 @@ extern "C" {
     }
 
     void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi) {
+        if (GseController::instance) GseController::instance->OnSpiRx(hspi);
+    }
+
+    void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi) {
         if (GseController::instance) GseController::instance->OnSpiRx(hspi);
     }
 

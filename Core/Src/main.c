@@ -401,7 +401,7 @@ static void MX_SPI3_Init(void)
   hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi3.Init.NSS = SPI_NSS_SOFT;
-  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2;
+  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_64;
   hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -411,7 +411,9 @@ static void MX_SPI3_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN SPI3_Init 2 */
-
+  HAL_SPI_DeInit(&hspi3);
+  hspi3.Init.Direction = SPI_DIRECTION_2LINES;
+  if (HAL_SPI_Init(&hspi3) != HAL_OK) { Error_Handler(); }
   /* USER CODE END SPI3_Init 2 */
 
 }
@@ -592,7 +594,7 @@ static void MX_GPIO_Init(void)
                           |SOLENOID6_EN_Pin|SOLENOID5_EN_Pin|SOLENOID4_EN_Pin|SOLENOID3_EN_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, TC0_CS_Pin|TC1_CS_Pin|TC2_CS_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, TC0_CS_Pin|TC1_CS_Pin|TC2_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(SOLENOID8_EN_GPIO_Port, SOLENOID8_EN_Pin, GPIO_PIN_RESET);

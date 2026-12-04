@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <functional>
 #include <vector>
 
 #include "tc_max31855_spi.h"
@@ -14,6 +15,8 @@ HAL_StatusTypeDef receiveStatus;
 uint8_t *rxBuffer;
 uint16_t rxSize;
 int receiveCalls;
+uint32_t interruptMask;
+std::function<void()> onInterruptRestore;
 }
 
 extern "C" {
@@ -30,6 +33,17 @@ HAL_StatusTypeDef HAL_SPI_Receive_IT(SPI_HandleTypeDef *hspi, uint8_t *buffer, u
 void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state) {
     pinWrites.push_back({port, pin, state});
 }
+
+uint32_t __get_PRIMASK() { return interruptMask; }
+void __disable_irq() { interruptMask = 1; }
+void __set_PRIMASK(uint32_t primask) {
+    interruptMask = primask;
+    if (primask == 0 && onInterruptRestore) {
+        auto callback = onInterruptRestore;
+        onInterruptRestore = nullptr;
+        callback();
+    }
+}
 }
 
 class TcMax31855Test : public ::testing::Test {
@@ -44,6 +58,8 @@ class TcMax31855Test : public ::testing::Test {
         receiveCalls = 0;
         rxBuffer = nullptr;
         rxSize = 0;
+        interruptMask = 0;
+        onInterruptRestore = nullptr;
     }
 
     void Complete(uint32_t frame) {
@@ -66,7 +82,7 @@ TEST_F(TcMax31855Test, ReadCycleRetainsDataUntilFetched) {
     Complete((401u << 18) | (408u << 4));
     ASSERT_TRUE(tc.IsDataReady());
     EXPECT_EQ(pinWrites.back().state, GPIO_PIN_SET);
-    EXPECT_FALSE(tc.StartReadAsync());
+    EXPECT_TRUE(tc.StartReadAsync());
     auto data = tc.FetchData();
     ASSERT_TRUE(data);
     EXPECT_TRUE(data->valid);
@@ -74,7 +90,84 @@ TEST_F(TcMax31855Test, ReadCycleRetainsDataUntilFetched) {
     EXPECT_FLOAT_EQ(data->internalTemperature, 25.5f);
     EXPECT_FALSE(tc.IsDataReady());
     EXPECT_FALSE(tc.FetchData());
+    EXPECT_FALSE(tc.StartReadAsync());
+    Complete(1u << 18);
     EXPECT_TRUE(tc.StartReadAsync());
+}
+
+TEST_F(TcMax31855Test, NewestCompletionReplacesUnreadFrame) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(200u << 18);
+    auto data = tc.FetchData();
+    ASSERT_TRUE(data);
+    EXPECT_FLOAT_EQ(data->tcTemperature, 50.0f);
+    EXPECT_FALSE(tc.IsDataReady());
+}
+
+TEST_F(TcMax31855Test, FetchDuringReceiveUsesCompletedFrameAndKeepsTransferBusy) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    ASSERT_TRUE(tc.StartReadAsync());
+    rxBuffer[0] = 0xFF;
+    EXPECT_TRUE(tc.IsDataReady());
+    auto data = tc.FetchData();
+    ASSERT_TRUE(data);
+    EXPECT_FLOAT_EQ(data->tcTemperature, 25.0f);
+    EXPECT_FALSE(tc.IsDataReady());
+    EXPECT_FALSE(tc.StartReadAsync());
+    Complete(200u << 18);
+    EXPECT_TRUE(tc.IsDataReady());
+}
+
+TEST_F(TcMax31855Test, FailedStartPreservesUnreadCompletedFrame) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    receiveStatus = HAL_ERROR;
+    EXPECT_FALSE(tc.StartReadAsync());
+    EXPECT_TRUE(tc.IsDataReady());
+    auto data = tc.FetchData();
+    ASSERT_TRUE(data);
+    EXPECT_FLOAT_EQ(data->tcTemperature, 25.0f);
+}
+
+TEST_F(TcMax31855Test, FailedReceiveDoesNotPublishPartialDataOrDiscardCompletedFrame) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    ASSERT_TRUE(tc.StartReadAsync());
+    rxBuffer[0] = 0xFF;
+    spi.State = HAL_SPI_STATE_READY;
+    tc.HandleError();
+    EXPECT_TRUE(tc.IsDataReady());
+    auto data = tc.FetchData();
+    ASSERT_TRUE(data);
+    EXPECT_FLOAT_EQ(data->tcTemperature, 25.0f);
+    EXPECT_FALSE(tc.IsDataReady());
+    EXPECT_TRUE(tc.StartReadAsync());
+}
+
+TEST_F(TcMax31855Test, CompletionAfterSnapshotRemainsReadyForNextFetch) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    ASSERT_TRUE(tc.StartReadAsync());
+    onInterruptRestore = [this] { Complete(200u << 18); };
+    auto first = tc.FetchData();
+    ASSERT_TRUE(first);
+    EXPECT_FLOAT_EQ(first->tcTemperature, 25.0f);
+    EXPECT_TRUE(tc.IsDataReady());
+    auto second = tc.FetchData();
+    ASSERT_TRUE(second);
+    EXPECT_FLOAT_EQ(second->tcTemperature, 50.0f);
+    EXPECT_FALSE(tc.IsDataReady());
+}
+
+TEST_F(TcMax31855Test, FetchPreservesPreviouslyMaskedInterrupts) {
+    ASSERT_TRUE(tc.StartReadAsync());
+    Complete(100u << 18);
+    interruptMask = 1;
+    EXPECT_TRUE(tc.FetchData());
+    EXPECT_EQ(interruptMask, 1);
 }
 
 TEST_F(TcMax31855Test, DecodesNegativeTemperatures) {
