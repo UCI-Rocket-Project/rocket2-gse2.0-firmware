@@ -84,9 +84,9 @@ struct GseData {
     float solenoidCurrent10 = std::nanf("");
     float solenoidCurrent11 = std::nanf("");
 
-    uint32_t temperature0;
-    uint32_t temperature1;
-    uint32_t temperature2;
+    float temperature0;
+    float temperature1;
+    float temperature2;
 
     // External ADC data
     uint8_t externalAdcValidBitmask = 0;

@@ -466,7 +466,7 @@ void GseController::ReadThermocouplesTask() {
         if (sensors[i]->IsDataReady()) {
             auto tcData = sensors[i]->FetchData();
             // Unsigned telemetry cannot represent negative temperatures; retain the last value in that case.
-            if (tcData && tcData->valid && tcData->tcTemperature >= 0.0f) {
+            if (tcData.has_value() && tcData->valid) {
                 switch (i) {
                     case 0: instance->data.temperature0 = tcData->tcTemperature; break;
                     case 1: instance->data.temperature1 = tcData->tcTemperature; break;
